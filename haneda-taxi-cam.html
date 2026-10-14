@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>羽田タクシー乗り場カメラ</title>
+<style>
+  :root{--bg:#0f1115;--card:#1a1d24;--line:#2a2f3a;--text:#e8eaf0;--sub:#9aa3b2;--acc:#4da3ff;--t1:#e0533d;--t2:#3d8be0;--t3:#3dbb6b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+  header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  h1{font-size:16px;margin:0 auto 0 0}
+  .tabs button,.ctl button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer}
+  .tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .ctl{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sub);width:100%}
+  .ctl .bar{flex:1;height:3px;background:var(--line);border-radius:2px;overflow:hidden}
+  .ctl .bar i{display:block;height:100%;background:var(--acc);width:0}
+  main{padding:12px 16px 40px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}
+  .cam{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .cam h2{margin:0;padding:8px 12px;font-size:14px;display:flex;align-items:center;gap:8px}
+  .cam h2 .tag{font-size:11px;padding:2px 6px;border-radius:4px;color:#fff}
+  .cam h2 a{margin-left:auto;font-size:11px;color:var(--sub);text-decoration:none}
+  .cam img{display:block;width:100%;height:auto;min-height:120px;background:#000;cursor:zoom-in}
+  .cam .err{padding:40px 12px;text-align:center;color:var(--sub);font-size:13px;display:none}
+  .cam.bad img{display:none}.cam.bad .err{display:block}
+  .t1{background:var(--t1)}.t2{background:var(--t2)}.t3{background:var(--t3)}.wt{background:#777}
+  #zoom{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;z-index:10;cursor:zoom-out}
+  #zoom img{max-width:100%;max-height:100%}
+  footer{padding:0 16px 24px;color:var(--sub);font-size:11px;line-height:1.6}
+  footer a{color:var(--sub)}
+</style>
+</head>
+<body>
+<header>
+  <h1>羽田タクシー乗り場カメラ</h1>
+  <div class="tabs">
+    <button data-g="stand" class="on">乗り場</button>
+    <button data-g="wait">待機所</button>
+    <button data-g="all">全部</button>
+  </div>
+  <div class="ctl">
+    <span id="ts">--:--:--</span>
+    <div class="bar"><i id="pb"></i></div>
+    <button id="rf">今すぐ更新</button>
+  </div>
+</header>
+<main id="grid"></main>
+<div id="zoom"><img alt=""></div>
+<footer>
+  画像出典：<a href="https://ttc.taxi-inf.jp/hnd1.php" target="_blank" rel="noopener">公益財団法人 東京タクシーセンター「羽田空港TPシステム」</a>。
+  画像は同センターのサーバーから直接表示しており、本ページは保存・加工をしていません。30秒ごとに自動更新（元ページと同じ間隔）。
+</footer>
+<script>
+const BASE = "https://ttc.taxi-inf.jp/";
+const CAMS = [
+  {g:"stand", t:"t1", tag:"T1", name:"第1乗り場", img:"Real119_line.jpg", src:"hnd1.php"},
+  {g:"stand", t:"t1", tag:"T1", name:"第2乗り場", img:"Real121_line.jpg", src:"hnd1.php#no2"},
+  {g:"stand", t:"t2", tag:"T2", name:"第3乗り場", img:"Real123_line.jpg", src:"hnd2.php"},
+  {g:"stand", t:"t2", tag:"T2", name:"第4乗り場", img:"Real104_line.jpg", src:"hnd2.php#no4"},
+  {g:"stand", t:"t3", tag:"T3", name:"第5乗り場 (1)", img:"Real106.jpg", src:"No5TaxiStand.php"},
+  {g:"stand", t:"t3", tag:"T3", name:"第5乗り場 (2)", img:"Real107.jpg", src:"No5TaxiStand.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第1待機所（南側）", img:"Real001.jpg", src:"index.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第1待機所（東側）", img:"Real002.jpg", src:"index.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第3待機所（前方）", img:"Real108.jpg", src:"no23.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第3待機所（中間）", img:"Real109.jpg", src:"no23.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第3待機所（後方）", img:"Real03.jpg", src:"no23.php"},
+  {g:"wait", t:"wt", tag:"待機", name:"第4待機所", img:"Real04.jpg", src:"no23.php#no4"},
+];
+const INTERVAL = 30;
+const grid = document.getElementById("grid");
+let group = "stand";
+try { group = localStorage.getItem("hndGroup") || "stand"; } catch(e) {}
+
+function render(){
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on", b.dataset.g===group));
+  grid.innerHTML = "";
+  CAMS.filter(c=>group==="all"||c.g===group).forEach(c=>{
+    const d = document.createElement("div");
+    d.className = "cam";
+    d.innerHTML = `<h2><span class="tag ${c.t}">${c.tag}</span>${c.name}<a href="${BASE+c.src}" target="_blank" rel="noopener">元ページ↗</a></h2>
+      <img alt="${c.name}" data-f="${c.img}"><div class="err">画像を取得できませんでした</div>`;
+    const im = d.querySelector("img");
+    im.onerror = ()=>d.classList.add("bad");
+    im.onload  = ()=>d.classList.remove("bad");
+    im.onclick = ()=>{ const z=document.getElementById("zoom"); z.querySelector("img").src=im.src; z.style.display="flex"; };
+    grid.appendChild(d);
+  });
+  refresh();
+}
+let left = INTERVAL;
+function refresh(){
+  const q = Date.now();
+  grid.querySelectorAll("img[data-f]").forEach(im=>{ im.src = BASE + im.dataset.f + "?" + q; });
+  document.getElementById("ts").textContent = new Date().toLocaleTimeString("ja-JP") + " 更新";
+  left = INTERVAL;
+}
+setInterval(()=>{
+  if (document.hidden) return;           // 画面が裏にある間は通信しない
+  left--; document.getElementById("pb").style.width = ((INTERVAL-left)/INTERVAL*100)+"%";
+  if (left<=0) refresh();
+}, 1000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) refresh(); });
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{ group=b.dataset.g; try{localStorage.setItem("hndGroup",group)}catch(e){} render(); });
+document.getElementById("rf").onclick = refresh;
+document.getElementById("zoom").onclick = e=>e.currentTarget.style.display="none";
+render();
+</script>
+</body>
+</html>
